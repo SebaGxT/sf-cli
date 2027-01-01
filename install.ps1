@@ -28,8 +28,24 @@ if (-not $InstallDir) { $InstallDir = if ($env:SF_INSTALL_DIR) { $env:SF_INSTALL
 if (-not $BinDir) { $BinDir = if ($env:SF_BIN_DIR) { $env:SF_BIN_DIR } else { Join-Path $InstallDir "bin" } }
 $UsaDefault = -not ($env:SF_INSTALL_DIR -or $env:SF_BIN_DIR)
 
+# F58: corta los backends que corren DESDE esta carpeta antes de tocar
+# archivos. Windows bloquea el modulo nativo (.node) mientras esta cargado, y
+# sin esto reinstalar con el backend auto-arrancado vivo fallaba con "Access
+# to the path ... is denied" y dejaba la instalacion a medias.
+function Stop-BackendDeCarpeta([string]$dir) {
+  if (-not $dir) { return }
+  $marca = [System.Text.RegularExpressions.Regex]::Escape($dir)
+  $procs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -and $_.CommandLine -match $marca })
+  foreach ($p in $procs) {
+    try { taskkill /PID $p.ProcessId /T /F 2>&1 | Out-Null } catch { }
+  }
+  if ($procs.Count -gt 0) { Write-Host "Backend detenido (corria desde $dir)." }
+}
+
 # --- desinstalar -------------------------------------------------------------
 if ($Uninstall) {
+  Stop-BackendDeCarpeta $InstallDir
   $shim = Join-Path $BinDir "sf.cmd"
   if (Test-Path $shim) { Remove-Item $shim -Force }
   if (Test-Path $InstallDir) { Remove-Item $InstallDir -Recurse -Force }
@@ -83,6 +99,9 @@ try {
   }
 
   # --- extraer + shim --------------------------------------------------------
+  # F58: primero se corta lo que corra desde aca (backend auto-arrancado):
+  # Windows bloquea el .node cargado y el borrado fallaria a medias.
+  Stop-BackendDeCarpeta $InstallDir
   if (Test-Path $InstallDir) { Remove-Item $InstallDir -Recurse -Force }
   New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
   tar -xzf (Join-Path $tmp "sf-cli.tgz") -C $InstallDir
@@ -107,7 +126,7 @@ try {
 
   # --- verificar --------------------------------------------------------------
   & $shim --version
-  Write-Host "instalado. Probá: sf help"
+  Write-Host "instalado. Proba: sf help"
 } finally {
   Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }
