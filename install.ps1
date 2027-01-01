@@ -41,6 +41,11 @@ function Stop-BackendDeCarpeta([string]$dir) {
     try { taskkill /PID $p.ProcessId /T /F 2>&1 | Out-Null } catch { }
   }
   if ($procs.Count -gt 0) { Write-Host "Backend detenido (corria desde $dir)." }
+  # El proceso murio a la fuerza: su exit handler no corrio, asi que el
+  # marcador queda orfano. Se borra aca (es nuestro archivo de estado).
+  $datos = if ($env:ATLAS_SHARINGFORGE_DATA_DIR) { $env:ATLAS_SHARINGFORGE_DATA_DIR } else { Join-Path $env:APPDATA "Atlas-SharingForge" }
+  $pidFile = Join-Path $datos "auto-start.pid"
+  if (Test-Path $pidFile) { Remove-Item $pidFile -Force -ErrorAction SilentlyContinue }
 }
 
 # --- desinstalar -------------------------------------------------------------
